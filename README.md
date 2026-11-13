@@ -13,8 +13,9 @@
 - [三、采集、签名和保存边界](#jobs-toc-heading-4)
 - [四、本地预览、网络回退与验证](#jobs-toc-heading-5)
 - [五、目录和接口](#jobs-toc-heading-6)
-- [六、工程规模和依赖](#jobs-toc-heading-7)
-- [七、日志和配置撤回](#jobs-toc-heading-8)
+  - [原生 iOS 设备信息页接入](#jobs-toc-heading-7)
+- [六、工程规模和依赖](#jobs-toc-heading-8)
+- [七、日志和配置撤回](#jobs-toc-heading-9)
 
 </details>
 <!-- jobs-toc:end -->
@@ -202,7 +203,18 @@ JobsDeviceInfo/
 | `POST /api/session/browser` | 明确同意后提交系统选择与白名单浏览器数据；仅普通会话或已认领手机可提交，完成后双端可查看。 |
 | `DELETE /api/session` | 删除自己的当前会话并清除 Cookie。 |
 
-## <span id="jobs-toc-heading-7" data-jobs-toc="v2">六、工程规模和依赖 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+### <span id="jobs-toc-heading-7" data-jobs-toc="v2">原生 iOS 设备信息页接入</span><!-- jobs-toc:heading-end -->
+
+OC 新旧工程与 Swift UIKit 工程的首页左侧菜单“用户与设备信息”复用上述配对接口，默认服务地址为 [设备采集站](https://jobs-device-info-pages.pages.dev/)，无需增加服务端路由或重新部署。
+
+- 进入页面先显示本地公开设备信息，同时查询当前临时会话；用户点击联网采集并确认后，App 向 `POST /api/pair` 提交 `{}`，使用 `Content-Type: application/json` 和同源 `Origin`。
+- App 独立保存本轮内存 Cookie，把返回的 `pairToken` 组成 `/#pair=<token>`，交给外部浏览器。浏览器按网页提示认领会话，在本台 iPhone / iPad 上选择苹果系统确认、下载描述文件并到设置确认；浏览器 Cookie 与 App Cookie 不互相复制。
+- 返回 App 后，原会话通过 `GET /api/session` 刷新结果；`session.state` 为 `received` 才表示完成，仍须检查实际 `device.udid`。浏览器基础信息采集也会完成会话，但不能取得 UDID；需要 UDID 时应重新采集并选择苹果系统确认。
+- `device.fieldSources` 区分系统回传、资料映射、浏览器和手工补录。`version` 是构建号，`osVersion` 才是系统版本；IMEI、序列号等仅展示实际返回值，缺失时保留说明，不以 IDFV 或样例编号替代。
+- 服务端会话固定 15 分钟过期，重新采集会使旧配对失效；过期、断网、超时或响应异常时保留本地公开信息并提供重试。App 结果与 Cookie 不落磁盘、不写日志，离线可直接查看原有本地信息。
+- 配对链接只用于本次采集，不转发给其它设备；协议无法证明回传者就是当前 App 所在设备，结果也不用于设备身份认证。模拟器可验证页面与错误状态，真实 UDID 回传须在真机完成系统确认后验收。
+
+## <span id="jobs-toc-heading-8" data-jobs-toc="v2">六、工程规模和依赖 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 统计日期：2026-10-29。依据当前 `public/index.html`、`src/index.js`、`migrations/*.sql`、`wrangler.json`、`package.json` 与锁文件；业务规模按路由条目和 HTTP 方法 / 路径组合统计，弹层与静态文件不另计页面，健康检查不计业务接口。
 
@@ -296,7 +308,7 @@ flowchart TD
   O --> Q
 ```
 
-## <span id="jobs-toc-heading-8" data-jobs-toc="v2">七、日志和配置撤回 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
+## <span id="jobs-toc-heading-9" data-jobs-toc="v2">七、日志和配置撤回 <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a></span><!-- jobs-toc:heading-end -->
 
 双击脚本的日志位于系统临时目录，名称分别为 `【MacOS】🚀部署到Cloudflare.log`、`【MacOS】🧪本地预览.log`。运行时显示真实位置；日志为纯文本，过滤认证令牌、颜色和回调令牌。`.deploy/` 还保留本项目部署输出、数据库列表和健康检查结果，均不含 Cloudflare OAuth 凭据。
 
