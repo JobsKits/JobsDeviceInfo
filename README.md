@@ -16,6 +16,7 @@
   - [原生 iOS 设备信息页接入](#jobs-toc-heading-7)
 - [六、工程规模和依赖](#jobs-toc-heading-8)
 - [七、日志和配置撤回](#jobs-toc-heading-9)
+- [八、发布版本恢复](#cloudflare-release-rollback)
 
 </details>
 <!-- jobs-toc:end -->
@@ -315,5 +316,13 @@ flowchart TD
 双击脚本的日志位于系统临时目录，名称分别为 `【MacOS】🚀部署到Cloudflare.log`、`【MacOS】🧪本地预览.log`。运行时显示真实位置；日志为纯文本，过滤认证令牌、颜色和回调令牌。`.deploy/` 还保留本项目部署输出、数据库列表和健康检查结果，均不含 Cloudflare OAuth 凭据。
 
 停止本地预览按 Ctrl+C。部署脚本不修改系统代理、Shell 初始化文件或全局 npm 包；单条 curl 使用的显式代理随请求结束停止。配置了独立域名时 Cloudflare 会管理该域名所需的 DNS 与 TLS；解绑在 Cloudflare 控制台精确选择本项目的独立域名，不操作原站点或其它记录。远端服务会继续运行；停止网站可在 Cloudflare 控制台精确选择 `jobs-device-info` Worker，数据库另行按需要处理。删除远端资源属于单独操作，本工具不会自动删除其它资源或执行清库。
+
+## 八、<span id="cloudflare-release-rollback">发布版本恢复</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
+
+在支持样式的终端，发布地址以绿色下划线显示，已通过检查的步骤以绿色粗体标记。脱敏日志和供工具解析的回执使用纯文本。
+
+- Worker 的版本恢复以 Cloudflare 当前账户、对应 Worker、当前活动部署、拟恢复版本及其数据库兼容性为依据。仅在确认这些对象和恢复点后操作。精确版本回滚会新建该版本占 100% 流量的发布。[Cloudflare Workers 回滚说明](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+- Pages 独立恢复对应 Pages 项目的已知生产部署。恢复后核对生产域及 API 健康，并按实际地址复核本地入口记录与快捷方式。[Cloudflare Pages 回滚说明](https://developers.cloudflare.com/pages/configuration/rollbacks/)
+- 当前本地发布记录用于核对项目归属、地址和健康结果，缺少发布前的精确流量配置、D1 恢复点及域名绑定快照。历史版本恢复与数据库恢复是不同操作。需要撤回 D1 迁移或 DNS 绑定时，先核对对应服务原点与受影响对象。现有脚本保留这些资源。
 
 <a id="🔚" href="#前言" style="font-size:17px; color:green; font-weight:bold;">我是有底线的➤点我回到首页</a>

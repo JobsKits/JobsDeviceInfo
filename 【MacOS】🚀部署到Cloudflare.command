@@ -423,6 +423,132 @@ jobs_prompt_tee() {
     fi
   done
 }
+jobs_url_format() {
+  LC_ALL=en_US.UTF-8 JOBS_UPDATE_STREAM_LOG_FILE="${3:-}" JOBS_UPDATE_STREAM_OUTPUT_FILE="${4:-}" \
+    /usr/bin/awk -v color="${1:-0}" -v lines="${2:-1}" '
+    # URL 范围只在展示文本上识别；不会改写真实请求或输出数据。
+    function urlInit() {
+      urlPattern = "[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]<>\"" sprintf("%c", 39) esc "]+"
+      urlPunctuationCount = split("，|。|；|：|！|？|、|（|）|【|】|《|》|「|」|『|』|“|”|‘|’|｜", urlPunctuation, "\\|")
+    }
+    function urlCount(value, token, total, idx) {
+      total = 0
+      for (idx = 1; idx <= length(value); idx++) if (substr(value, idx, 1) == token) total++
+      return total
+    }
+    function urlTrim(value, idx, at, last) {
+      for (idx = 1; idx <= urlPunctuationCount; idx++) {
+        at = index(value, urlPunctuation[idx])
+        if (at) value = substr(value, 1, at - 1)
+      }
+      while (length(value)) {
+        last = substr(value, length(value), 1)
+        if (index(".,;:!?", last) > 0 || (last == ")" && urlCount(value, ")") > urlCount(value, "(")) ||
+            (last == "]" && urlCount(value, "]") > urlCount(value, "[")) || (last == "}" && urlCount(value, "}") > urlCount(value, "{"))) {
+          value = substr(value, 1, length(value) - 1)
+        } else break
+      }
+      return value
+    }
+    function urlClean(value, preserve, output, token, start, size) {
+      gsub(esc "\\][^" esc sprintf("%c", 7) "]*(" sprintf("%c", 7) "|" esc "\\\\)", "", value)
+      output = ""
+      while (match(value, esc "\\[[0-?]*[ -/]*[@-~]")) {
+        start = RSTART; size = RLENGTH; token = substr(value, start, size)
+        output = output substr(value, 1, start - 1)
+        if (preserve && token ~ /m$/) output = output token
+        value = substr(value, start + size)
+      }
+      return output value
+    }
+    # 保存原 SGR 的有效序列；RGB 中的零值不能误认为整体复位。
+    function urlTrack(tokens, token, code, idx, total, reset, fields) {
+      while (match(tokens, esc "\\[[0-9;:]*m")) {
+        token = substr(tokens, RSTART, RLENGTH)
+        tokens = substr(tokens, RSTART + RLENGTH)
+        code = substr(token, 3, length(token) - 3); reset = (code == "")
+        total = split(code, fields, ";")
+        for (idx = 1; idx <= total; idx++) {
+          if (fields[idx] == "0") reset = 1
+          if ((fields[idx] == "38" || fields[idx] == "48" || fields[idx] == "58") && idx < total) {
+            if (fields[idx + 1] == "2") idx += 4
+            else if (fields[idx + 1] == "5") idx += 2
+          }
+        }
+        if (reset) urlActive = ""
+        urlActive = urlActive token
+      }
+    }
+    # 用可见字符位置映射原 SGR，URL 内已有样式也会重新覆为绿下划线。
+    function urlRender(value, output, visible, rest, key, at, size, token, idx, offset, url, inURL) {
+      value = urlClean(value, color)
+      if (!color) return value
+      for (key in urlStyles) delete urlStyles[key]
+      for (key in urlStarts) delete urlStarts[key]
+      for (key in urlEnds) delete urlEnds[key]
+      visible = ""; rest = value
+      while (match(rest, esc "\\[[0-9;:]*m")) {
+        at = RSTART; size = RLENGTH; token = substr(rest, at, size)
+        visible = visible substr(rest, 1, at - 1)
+        urlStyles[length(visible) + 1] = urlStyles[length(visible) + 1] token
+        rest = substr(rest, at + size)
+      }
+      visible = visible rest; rest = visible; offset = 0
+      while (match(rest, urlPattern)) {
+        at = RSTART; size = RLENGTH; url = urlTrim(substr(rest, at, size))
+        urlStarts[offset + at] = 1; urlEnds[offset + at + length(url) - 1] = 1
+        offset += at + length(url) - 1; rest = substr(visible, offset + 1)
+      }
+      output = ""; inURL = 0
+      for (idx = 1; idx <= length(visible) + 1; idx++) {
+        if (idx in urlStyles) {
+          token = urlStyles[idx]; output = output token; urlTrack(token)
+          if (inURL) output = output esc "[32;4m"
+        }
+        if (idx > length(visible)) break
+        if (idx in urlStarts) { output = output esc "[32;4m"; inURL = 1 }
+        output = output substr(visible, idx, 1)
+        if (idx in urlEnds) { output = output esc "[0m" urlActive; inURL = 0 }
+      }
+      return output
+    }
+    BEGIN {
+      esc = sprintf("%c", 27); first = 1; urlInit()
+      logFile = ENVIRON["JOBS_UPDATE_STREAM_LOG_FILE"]
+      outputFile = ENVIRON["JOBS_UPDATE_STREAM_OUTPUT_FILE"]
+      if (logFile != "") { printf "%s", "" >> logFile; fflush(logFile) }
+      if (outputFile != "") { printf "%s", "" >> outputFile; fflush(outputFile) }
+    }
+    {
+      if (lines == 2) {
+        if (!first) printf "%s\n", urlRender(pending)
+        pending = $0; first = 0
+      } else {
+        if (!lines && !first) printf "\n"
+        if (!color || logFile != "" || outputFile != "") clean = urlClean($0, 0)
+        if (logFile != "") { print clean >> logFile; fflush(logFile) }
+        if (outputFile != "") { print clean >> outputFile; fflush(outputFile) }
+        printf "%s", (color ? urlRender($0) : clean)
+        if (lines) printf "\n"
+        fflush()
+        first = 0
+      }
+    }
+    END {
+      if (lines == 2 && !first) {
+        sub(sprintf("%c", 1) "$", "", pending)
+        printf "%s", urlRender(pending)
+      }
+    }
+  '
+}
+
+# 先保持日志与调用者数据为纯文本，只给当前终端显示 URL 样式。
+jobs_deploy_display_stream() {
+  local color=0
+  if [ -t 1 ] && jobs_prompt_color_ready; then color=1; fi
+  jobs_url_format "$color" 1
+}
 # JOBS_INPUT_CHOICE_STYLE_END
 
 SCRIPT_DIR=""
@@ -526,7 +652,7 @@ run_readonly_check() {
 initialize_runtime() {
   setopt NO_NOMATCH PIPE_FAIL
   export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH}"
-  export NO_COLOR=1 FORCE_COLOR=0 CLICOLOR=0 WRANGLER_SEND_METRICS=false
+  export WRANGLER_SEND_METRICS=false
   export npm_config_color=false
   umask 077
   : > "$LOG_FILE" || exit 1
@@ -538,7 +664,12 @@ initialize_runtime() {
 }
 # 显示简明状态并写入纯文本日志。
 log() {
-  print -r -- "$1" | jobs_prompt_tee "$LOG_FILE"
+  local color=0
+  if [[ -t 1 ]] && jobs_prompt_color_ready; then color=1; fi
+  case "$1" in
+    '✔ '*) printf '\033[1;32m%s\033[0m\n' "$1";;
+    *) print -r -- "$1";;
+  esac | jobs_url_format "$color" 1 "$LOG_FILE"
 }
 # 报告失败并停止，不继续执行后续远程业务。
 die() {
@@ -555,9 +686,10 @@ run_step() {
   local label="$1"
   shift
   log "➤ ${label}"
-  "$@" 2>&1 | sanitize_stream | tee -a "$LOG_FILE"
+  NO_COLOR=1 FORCE_COLOR=0 CLICOLOR=0 "$@" 2>&1 | sanitize_stream | tee -a "$LOG_FILE" | jobs_deploy_display_stream
   local codes=("${pipestatus[@]}")
-  (( codes[1] == 0 && codes[2] == 0 && codes[3] == 0 )) || die "步骤失败：${label}"
+  (( codes[1] == 0 && codes[2] == 0 && codes[3] == 0 && codes[4] == 0 )) || die "步骤失败：${label}"
+  log "✔ ${label}完成"
 }
 # 仅在真实终端中确认当前必需的安装操作。
 confirm_install() {
@@ -678,7 +810,7 @@ check_worker_ownership() {
     IFS= read -r "answer?$(jobs_prompt_render '确认这是本项目并允许更新，请输入全大写 YES（区分大小写）；其它输入取消：')" || die '已取消。'
     [[ "$answer" == YES ]] || die '未确认接管同名 Worker，停止部署。'
   elif ! /usr/bin/grep -Eq '10007|not found|does not exist|could not be found' "$listing"; then
-    sanitize_stream < "$listing" | tee -a "$LOG_FILE"
+    sanitize_stream < "$listing" | tee -a "$LOG_FILE" | jobs_deploy_display_stream
     die '无法确认 Worker 是否存在，请检查权限和网络后重试。'
   fi
   node "$HELPER" mark-pending || die '无法保存本项目的待完成部署归属记录。'
@@ -710,12 +842,12 @@ deploy_and_verify() {
   local deployment_log="${SCRIPT_DIR}/.deploy/deployment.log"
   log "来源：${SCRIPT_DIR}；目标：Cloudflare Workers / ${WORKER_NAME}。"
   node "$HELPER" upload-config || die '无法生成禁止自动域名覆盖的 Worker 上传配置。'
-  "$WRANGLER" deploy --config "$UPLOAD_CONFIG" 2>&1 | sanitize_stream | tee "$deployment_log" | tee -a "$LOG_FILE"
+  NO_COLOR=1 FORCE_COLOR=0 CLICOLOR=0 "$WRANGLER" deploy --config "$UPLOAD_CONFIG" 2>&1 | sanitize_stream | tee "$deployment_log" | tee -a "$LOG_FILE" | jobs_deploy_display_stream
   local codes=("${pipestatus[@]}")
-  (( codes[1] == 0 && codes[2] == 0 && codes[3] == 0 && codes[4] == 0 )) || die 'Worker 发布失败。'
-  node "$HELPER" bind-domain "$HEALTH_PROXY_URL" 2>&1 | sanitize_stream | tee -a "$deployment_log" | tee -a "$LOG_FILE"
+  (( codes[1] == 0 && codes[2] == 0 && codes[3] == 0 && codes[4] == 0 && codes[5] == 0 )) || die 'Worker 发布失败。'
+  node "$HELPER" bind-domain "$HEALTH_PROXY_URL" 2>&1 | sanitize_stream | tee -a "$deployment_log" | tee -a "$LOG_FILE" | jobs_deploy_display_stream
   local binding_codes=("${pipestatus[@]}")
-  (( binding_codes[1] == 0 && binding_codes[2] == 0 && binding_codes[3] == 0 && binding_codes[4] == 0 )) || die '独立域名绑定失败；未尝试覆盖已有记录。'
+  (( binding_codes[1] == 0 && binding_codes[2] == 0 && binding_codes[3] == 0 && binding_codes[4] == 0 && binding_codes[5] == 0 )) || die '独立域名绑定失败；未尝试覆盖已有记录。'
   local deployed_url="$(node "$HELPER" url < "$deployment_log")" || die '发布成功，但无法解析访问地址，请查看 Cloudflare 控制台。'
   local health_file="${SCRIPT_DIR}/.deploy/health.json"
   local attempt=1
