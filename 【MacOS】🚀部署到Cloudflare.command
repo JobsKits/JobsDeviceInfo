@@ -692,12 +692,67 @@ run_step() {
   log "✔ ${label}完成"
 }
 # 仅在真实终端中确认当前必需的安装操作。
+# 使用当前终端的行编辑，仅在有上一页时拦截左方向键。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+    config_went_back=1
+    BUFFER=''
+    zle accept-line
+}
+jobs_config_read() {
+    local config_went_back=0 read_status=0 KEYTIMEOUT=30
+    JOBS_CONFIG_ANSWER=''
+    if [[ ! -t 0 ]]; then
+        printf '%s' "$(jobs_prompt_render "$1")"
+        IFS= read -r JOBS_CONFIG_ANSWER || return 130
+        return 0
+    fi
+    local keymap="jobs-config-$$"
+    bindkey -N "$keymap" emacs || return 2
+    zle -N jobs-config-back jobs_config_back_widget
+    if ! jobs_config_bind_left "$keymap" jobs-config-back; then
+        bindkey -D "$keymap"
+        zle -D jobs-config-back
+        return 2
+    fi
+    printf '%s' "$(jobs_prompt_render "$1（← 回到上一页配置）")"
+    vared -e -M "$keymap" -m "$keymap" JOBS_CONFIG_ANSWER || read_status=$?
+    bindkey -D "$keymap"
+    zle -D jobs-config-back
+    if (( config_went_back )); then
+        jobs_config_drain_input || return $?
+        return 10
+    fi
+    (( read_status == 0 )) && [[ "$JOBS_CONFIG_ANSWER" != *$'\e'* ]] || return 130
+}
+
 confirm_install() {
-  local answer=""
   [[ -t 0 ]] || die '当前缺少必需依赖，非交互模式不执行安装。请双击脚本完成依赖确认。'
   log '来源：https://registry.npmjs.org/（锁文件中的精确版本）；目标：本文件夹的 node_modules。'
-  IFS= read -r "answer?$(jobs_prompt_render '缺少本项目必需依赖：直接回车安装；任意字符后回车取消：')" || die '输入已结束，取消安装。'
-  [[ -z "$answer" ]] || die '已取消依赖安装。'
+  jobs_config_read '缺少本项目必需依赖：直接回车安装；任意字符后回车取消：' || return $?
+  [[ -z "$JOBS_CONFIG_ANSWER" ]] || die '已取消依赖安装。'
 }
 # 自检 Node/npm 和项目依赖，只修复当前缺失的项目依赖。
 check_environment() {
@@ -708,7 +763,7 @@ check_environment() {
   npm --version >> "$LOG_FILE" 2>&1 || die 'npm 不可用。'
   node "$HELPER" check || die '项目配置检查失败。'
   if ! node "$HELPER" check-deps >/dev/null 2>&1; then
-    confirm_install
+    confirm_install || return $?
     run_step '安装锁定的项目依赖' npm ci --registry=https://registry.npmjs.org/ --ignore-scripts
     node "$HELPER" check-deps >/dev/null 2>&1 || die '安装后依赖仍不完整，请检查 npm 日志。'
   fi
@@ -732,17 +787,33 @@ read_system_https_proxy() {
   print -r -- "http://${proxy_host}:${proxy_port}"
 }
 # 明确当前 curl 请求的网络范围和恢复方式，不持久化代理。
+
+# 返回、取消、失败和正常选择使用不同结果，防止候选进入后续部署。
+select_config_option() {
+  local entries="$1" prompt="$2" header="$3" reply selector_status=0
+  reply="$(print -r -- "$entries" | FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE=/dev/null FZF_DEFAULT_COMMAND='' fzf --expect=left,shift-left,alt-left,ctrl-left,alt-shift-left,ctrl-alt-left,ctrl-shift-left,ctrl-alt-shift-left --delimiter=$'\t' --with-nth=2 --bind='up:up,down:down,esc:abort,ctrl-c:abort' --prompt="$prompt > " --header="$header；← 回到上一页配置")" || selector_status=$?
+  local pressed_key="${reply%%$'\n'*}"
+  if [[ ( "$pressed_key" == left || "$pressed_key" == *-left ) && ( "$selector_status" == 0 || "$selector_status" == 1 ) ]]; then
+    jobs_config_drain_input || return $?
+    return 10
+  fi
+  if [[ "$selector_status" == 130 || "$selector_status" == 1 ]]; then return 130; fi
+  (( selector_status == 0 )) || return "$selector_status"
+  reply="${reply#$'\n'}"
+  [[ -n "$reply" ]] || return 130
+  print -r -- "${reply%%$'\t'*}"
+}
+
 configure_health_network() {
   HEALTH_NETWORK="${JOBS_DEVICE_HEALTH_NETWORK:-direct}"
+  NETWORK_PAGE_SHOWN=0
   if [[ -z "${JOBS_DEVICE_HEALTH_NETWORK+x}" && "$MODE" == interactive ]]; then
     local available_proxy="$(read_system_https_proxy)"
     if [[ -n "$available_proxy" ]]; then
       command -v fzf >/dev/null 2>&1 || die '选择网络方式需要 fzf；请安装 fzf，或明确设置 JOBS_DEVICE_HEALTH_NETWORK=direct 后重试。'
       fzf --version >/dev/null 2>&1 || die 'fzf 无法执行，停止网络方式选择。'
-      local choice=""
-      choice="$(printf 'direct\t直连（默认，不使用本次显式代理）\nsystem-proxy\t使用当前系统 HTTPS 代理\n' | fzf --delimiter=$'\t' --with-nth=2 --prompt='部署检查网络 > ' --header='仅健康检查与独立域名绑定 API；回车确认，Esc 取消')" || die '已取消网络方式选择。'
-      [[ -n "$choice" ]] || die '未选择网络方式，停止部署。'
-      HEALTH_NETWORK="${choice%%$'\t'*}"
+      NETWORK_PAGE_SHOWN=1
+      HEALTH_NETWORK="$(select_config_option $'direct\t直连（默认，不使用本次显式代理）\nsystem-proxy\t使用当前系统 HTTPS 代理' '部署检查网络' '仅健康检查与独立域名绑定 API；回车确认，Esc 取消')" || return $?
     fi
   fi
   case "$HEALTH_NETWORK" in
@@ -767,9 +838,8 @@ check_cloudflare_auth() {
   if ! "$WRANGLER" whoami --json > "$WHOAMI_FILE" 2> "${SCRIPT_DIR}/.deploy/auth-error.log"; then
     [[ -t 0 ]] || die '命令行尚未登录 Cloudflare。请双击部署脚本，在浏览器亲自完成 Wrangler 授权。'
     log '⚠ Wrangler 尚未登录；将打开 Cloudflare 官方授权页，需要你亲自审阅并确认。'
-    local reply=""
-    IFS= read -r "reply?$(jobs_prompt_render '直接回车打开登录；任意字符后回车取消：')" || die '已取消登录。'
-    [[ -z "$reply" ]] || die '已取消登录。'
+    jobs_config_read '直接回车打开登录；任意字符后回车取消：' || return $?
+    [[ -z "$JOBS_CONFIG_ANSWER" ]] || die '已取消登录。'
     run_step '打开 Cloudflare Wrangler 登录' "$WRANGLER" login
     "$WRANGLER" whoami --json > "$WHOAMI_FILE" 2> "${SCRIPT_DIR}/.deploy/auth-error.log" || die '登录后仍无法读取账户信息。'
   fi
@@ -778,8 +848,10 @@ check_cloudflare_auth() {
   local remainder="${settings_line#*$'\t'}"
   WORKER_NAME="${remainder%%$'\t'*}"
   DATABASE_NAME="${remainder#*$'\t'}"
+  ACCOUNT_PAGE_SHOWN=0
   if [[ -z "$ACCOUNT_ID" ]]; then
-    select_account
+    ACCOUNT_PAGE_SHOWN=1
+    select_account || return $?
   fi
   node "$HELPER" assert-account "$ACCOUNT_ID" < "$WHOAMI_FILE" || die '当前授权与部署账户不匹配。'
   node "$HELPER" config '00000000-0000-0000-0000-000000000000' "$ACCOUNT_ID" || die '无法生成部署配置。'
@@ -792,10 +864,7 @@ select_account() {
   fzf --version >/dev/null 2>&1 || die 'fzf 无法正常运行，请修复后重试。'
   local entries="$(node "$HELPER" accounts < "$WHOAMI_FILE")" || die '无法读取账户列表。'
   [[ -n "$entries" ]] || die '当前授权未返回可选账户。'
-  local chosen=""
-  chosen="$(print -r -- "$entries" | fzf --delimiter=$'\t' --with-nth=2 --prompt='Cloudflare 账户 > ' --header='回车确认；Esc 取消部署')" || die '账户选择已取消。'
-  [[ -n "$chosen" ]] || die '未选择账户，停止部署。'
-  ACCOUNT_ID="${chosen%%$'\t'*}"
+  ACCOUNT_ID="$(select_config_option "$entries" 'Cloudflare 账户' '回车确认；Esc 取消部署')" || return $?
 }
 # 首次接管同名 Worker 时要求显式确认，已有本项目记录可直接更新。
 check_worker_ownership() {
@@ -806,9 +875,8 @@ check_worker_ownership() {
   if "$WRANGLER" deployments list --name "$WORKER_NAME" --config "$CONFIG_FILE" > "$listing" 2>&1; then
     [[ -t 0 ]] || die '远端已存在同名 Worker，但本目录没有匹配部署记录；请在终端核对后确认接管，避免覆盖其它项目。'
     log "⚠ 远端已存在 ${WORKER_NAME}，本文件夹尚无匹配部署记录。"
-    local answer=""
-    IFS= read -r "answer?$(jobs_prompt_render '确认这是本项目并允许更新，请输入全大写 YES（区分大小写）；其它输入取消：')" || die '已取消。'
-    [[ "$answer" == YES ]] || die '未确认接管同名 Worker，停止部署。'
+    jobs_config_read '确认这是本项目并允许更新，请输入全大写 YES（区分大小写）；其它输入取消：' || return $?
+    [[ "$JOBS_CONFIG_ANSWER" == YES ]] || die '未确认接管同名 Worker，停止部署。'
   elif ! /usr/bin/grep -Eq '10007|not found|does not exist|could not be found' "$listing"; then
     sanitize_stream < "$listing" | tee -a "$LOG_FILE" | jobs_deploy_display_stream
     die '无法确认 Worker 是否存在，请检查权限和网络后重试。'
@@ -888,10 +956,56 @@ deploy_and_verify() {
 main() {
   show_script_intro_and_wait "$@" # 展示固定自述并处理只读入口和执行确认。
   initialize_runtime # 确认后才初始化当前进程、日志与路径。
-  check_environment # 检查依赖并按需确认本项目安装。
-  configure_health_network # 明确 curl 网络方式与代理的进程内边界。
-  check_cloudflare_auth # 复用既有授权并验证目标账户。
-  check_worker_ownership # 避免首次部署覆盖其它同名服务。
+  local page=environment decision network_page=0 account_page=0
+  local NETWORK_PAGE_SHOWN=0 ACCOUNT_PAGE_SHOWN=0
+  while true; do
+    decision=0
+    case "$page" in
+      introduction)
+        show_script_intro_and_wait "$@"
+        page=environment
+        ;;
+      environment)
+        check_environment || decision=$?
+        case "$decision" in
+          10) page=introduction ;;
+          0) page=network ;;
+          *) return "$decision" ;;
+        esac
+        ;;
+      network)
+        configure_health_network || decision=$?
+        network_page="$NETWORK_PAGE_SHOWN"
+        case "$decision" in
+          10) page=introduction ;;
+          0) page=account ;;
+          *) return "$decision" ;;
+        esac
+        ;;
+      account)
+        check_cloudflare_auth || decision=$?
+        account_page="$ACCOUNT_PAGE_SHOWN"
+        case "$decision" in
+          10) if (( network_page )); then page=network; else page=introduction; fi ;;
+          0) page=ownership ;;
+          *) return "$decision" ;;
+        esac
+        ;;
+      ownership)
+        check_worker_ownership || decision=$?
+        case "$decision" in
+          10)
+            if (( account_page )); then page=account
+            elif (( network_page )); then page=network
+            else page=introduction
+            fi
+            ;;
+          0) break ;;
+          *) return "$decision" ;;
+        esac
+        ;;
+    esac
+  done
   prepare_database # 精确复用或创建本项目数据库。
   validate_and_migrate # 通过测试与构建后应用专属数据库迁移。
   deploy_and_verify # 发布并验证线上健康状态。

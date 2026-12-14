@@ -773,6 +773,62 @@ check_environment() {
   [[ -x "$WRANGLER" ]] || die '项目内 Wrangler 入口不可执行，请先修复项目依赖。'
 }
 # 发布前核对归属；缺少记录时仅允许终端精确确认采纳。
+# 使用当前终端的行编辑，仅在有上一页时拦截左方向键。
+# 退页后等当前按键队列安静，再显示上一页，避免旧回车确认新页面。
+jobs_config_drain_input() {
+    [[ -t 0 || -t 2 ]] || return 0
+    local pending_key='' started=$SECONDS
+    while IFS= read -r -s -k 1 -t 0.15 pending_key 2>/dev/null; do
+        [[ "$pending_key" != $'\003' && "$pending_key" != $'\004' ]] || return 130
+        (( SECONDS - started < 2 )) || return 130
+    done
+    return 0
+}
+
+# 终端的普通、应用光标和带修饰键的左方向键共用返回动作。
+jobs_config_bind_left() {
+    local keymap="$1" widget="$2" modifier
+    bindkey -M "$keymap" $'\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\eOD' "$widget" &&
+        bindkey -M "$keymap" $'\e\e[D' "$widget" &&
+        bindkey -M "$keymap" $'\e\eOD' "$widget" || return 1
+    for modifier in {2..8}; do
+        bindkey -M "$keymap" $'\e[1;'"$modifier"D "$widget" || return 1
+    done
+}
+
+jobs_config_back_widget() {
+    config_went_back=1
+    BUFFER=''
+    zle accept-line
+}
+jobs_config_read() {
+    local config_went_back=0 read_status=0 KEYTIMEOUT=30
+    JOBS_CONFIG_ANSWER=''
+    if [[ ! -t 0 ]]; then
+        printf '%s' "$(jobs_prompt_render "$1")"
+        IFS= read -r JOBS_CONFIG_ANSWER || return 130
+        return 0
+    fi
+    local keymap="jobs-config-$$"
+    bindkey -N "$keymap" emacs || return 2
+    zle -N jobs-config-back jobs_config_back_widget
+    if ! jobs_config_bind_left "$keymap" jobs-config-back; then
+        bindkey -D "$keymap"
+        zle -D jobs-config-back
+        return 2
+    fi
+    printf '%s' "$(jobs_prompt_render "$1（← 回到上一页配置）")"
+    vared -e -M "$keymap" -m "$keymap" JOBS_CONFIG_ANSWER || read_status=$?
+    bindkey -D "$keymap"
+    zle -D jobs-config-back
+    if (( config_went_back )); then
+        jobs_config_drain_input || return $?
+        return 10
+    fi
+    (( read_status == 0 )) && [[ "$JOBS_CONFIG_ANSWER" != *$'\e'* ]] || return 130
+}
+
 confirm_project_ownership() {
   if owner_record_matches; then
     log '✔ Pages 项目与账户、Worker 服务及项目完整目录匹配。'
@@ -780,9 +836,8 @@ confirm_project_ownership() {
   fi
   [[ -t 0 ]] || die '缺少匹配的 .pages-deployment.json，非交互模式不发布；请先在终端审阅目标并确认归属。'
   log "⚠ 现有 Pages 归属记录未匹配。待更新：${ACCOUNT_ID} / ${PAGES_PROJECT}；后端：${WORKER_SERVICE}。"
-  local answer=""
-  IFS= read -r "answer?$(jobs_prompt_render '确认这是本项目专属 Pages 入口，请输入全大写 YES（区分大小写）；其它输入取消：')" || die '已取消 Pages 接管。'
-  [[ "$answer" == YES ]] || die '未确认 Pages 项目归属，不发布。'
+  jobs_config_read '确认这是本项目专属 Pages 入口，请输入全大写 YES（区分大小写）；其它输入取消：' || return $?
+  [[ "$JOBS_CONFIG_ANSWER" == YES ]] || die '未确认 Pages 项目归属，不发布。'
 }
 # 每条 Wrangler 命令只在其进程内明确账户和 Pages 工作目录。
 wrangler_pages() {
@@ -945,7 +1000,16 @@ main() {
   show_script_intro_and_wait "$@" # 先展示固定自述并处理只读入口与执行确认。
   initialize_runtime # 确认后创建独立日志和临时响应目录。
   check_environment # 检查本地健康依赖与 Pages 配置，不安装或升级。
-  confirm_project_ownership # 核对完整归属，缺记录时要求终端精确确认。
+  local decision
+  while true; do
+    decision=0
+    confirm_project_ownership || decision=$?
+    case "$decision" in
+      10) show_script_intro_and_wait "$@" ;;
+      0) break ;;
+      *) return "$decision" ;;
+    esac
+  done
   check_remote_target # 复用现有授权并确认指定 Pages 项目已存在。
   configure_health_network # 明确单条健康请求的网络模式与恢复边界。
   build_pages_entry # 只构建 Pages 薄入口及产品标记文件。
