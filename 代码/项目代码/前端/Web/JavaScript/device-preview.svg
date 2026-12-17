@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="460" viewBox="0 0 640 460" fill="none">
+  <defs>
+    <linearGradient id="glass" x2=".65" y2="1">
+      <stop stop-color="#122b7b"/><stop offset=".35" stop-color="#1663ef"/><stop offset=".7" stop-color="#193fb6"/><stop offset=".88" stop-color="#70dbfc"/><stop offset="1" stop-color="#283ca4"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#cde0ff"/><stop offset=".24" stop-color="#304167"/><stop offset=".56" stop-color="#b4d6ff"/><stop offset=".9" stop-color="#34487a"/><stop offset="1" stop-color="#7297ff"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#84bcff" opacity=".58" transform="rotate(-18 320 230)">
+    <ellipse cx="320" cy="230" rx="306" ry="86"/>
+    <ellipse cx="320" cy="230" rx="263" ry="106" stroke-dasharray="2 6"/>
+    <circle cx="53" cy="188" r="5" fill="#dcfeff"/><circle cx="567" cy="266" r="5" fill="#dcfeff"/>
+  </g>
+  <g transform="rotate(15 320 230)">
+    <rect x="235" y="50" width="180" height="360" rx="32" fill="url(#rim)" stroke="#c5ddff"/>
+    <rect x="225" y="48" width="180" height="360" rx="32" fill="#060d26" stroke="url(#rim)" stroke-width="3"/>
+    <rect x="231" y="54" width="168" height="348" rx="27" fill="url(#glass)"/>
+    <rect x="291" y="60" width="48" height="13" rx="7" fill="#05091b"/>
+    <g stroke="#eafcff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3">
+      <path d="M258 198v-20h20m74 0h20v20m0 60v20h-20m-74 0h-20v-20"/>
+      <path d="m315 196 28 16v32l-28 16-28-16v-32zM287 212l28 16 28-16m-28 16v32"/>
+      <path d="M289 394h52"/>
+    </g>
+  </g>
+</svg>

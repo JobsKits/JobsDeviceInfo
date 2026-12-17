@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="api-timeout-ms" content="3000">
+    <meta name="description" content="支持 iPhone、Android、鸿蒙扫码采集可用设备信息，手机与电脑同步，每项注明来源与获取限制。">
+    <title>JobsDeviceInfo · 设备信息</title>
+    <link rel="icon" href="/icon.png" type="image/png">
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/device-capabilities.js" defer></script>
+    <script src="/app.js" defer></script>
+    <script type="module" src="/device-scene.js" async></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#capture">跳到设备采集</a>
+    <header class="masthead">
+      <div class="shell site-header">
+        <a class="brand" href="/" aria-label="JobsDeviceInfo 首页">
+          <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+            <rect x="2" y="3" width="30" height="12" rx="6" fill="#79c9ff"/>
+            <rect x="2" y="19" width="30" height="12" rx="6" fill="#5784ff"/>
+            <circle cx="25" cy="9" r="3" fill="#081839"/><circle cx="9" cy="25" r="3" fill="white"/>
+          </svg>
+          <span>Jobs<span>DeviceInfo</span></span>
+        </a>
+        <div class="connection" id="connection" role="status">
+          <span class="status-dot" aria-hidden="true"></span><span id="connectionLabel">正在连接服务</span>
+        </div>
+        <a href="#privacy" class="guide">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 116 0c0 2-3 2-3 4m0 3v.2"/></svg>
+          采集说明
+        </a>
+      </div>
+      <div class="shell hero" id="capture">
+        <div class="hero-copy">
+          <h1>设备信息采集</h1>
+          <p class="intro-copy" id="supportNote">支持 iPhone、Android 和鸿蒙设备。扫码确认后，手机信息会自动同步到这台电脑。</p>
+          <div class="hero-actions" id="pairSection">
+            <button class="hero-button" id="generatePair" type="button" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v3M17 21h4M14 21h.1"/><path d="M6 6.5h1m10 0h1M6 17.5h1"/></svg>
+              <span id="pairLabel">生成配对二维码</span>
+            </button>
+            <button class="hero-button secondary" id="useThisDevice" type="button">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M9 21h6m-3-4v4"/></svg>
+              采集本机信息
+            </button>
+          </div>
+          <div class="hero-actions" id="captureLinks" hidden>
+            <a class="hero-button" id="captureLink" href="#captureForm">选择采集方式</a>
+            <button class="hero-button secondary" id="backToPair" type="button" hidden>返回扫码配对</button>
+          </div>
+          <p class="privacy-line">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5zM8.5 11.5l2.5 2.6 4.8-5"/></svg>
+            仅在你同意后采集，结果 15 分钟后过期
+          </p>
+        </div>
+        <div class="stage" id="deviceStage" data-phase="idle">
+          <img src="/device-preview.svg" alt="" width="640" height="460">
+          <canvas id="deviceCanvas" hidden tabindex="0" role="img" aria-label="三维设备模型，拖动或按左右方向键旋转，按 Home 复位"></canvas>
+          <div class="scene-controls" hidden>
+            <button type="button" id="resetView" aria-label="重置设备视角" title="重置设备视角">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>
+            </button>
+            <button type="button" id="toggleMotion" aria-label="暂停动画" title="暂停动画">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M9 6v12M15 6v12"/><path class="play" d="M7 5v14l12-7z"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div class="demo-banner" id="demoBanner" hidden role="status"><strong>本地演示</strong><span>暂时无法连接采集服务。下方示例可操作，但不代表这台设备的真实标识。连接恢复后自动显示服务端结果。</span><button id="demoRetry" type="button" class="text-button">重新连接</button></div>
+      <div class="flash" id="flash" role="status" aria-live="polite" hidden></div>
+      <div class="workspace">
+        <section class="card" id="pairCard" aria-labelledby="pairTitle" hidden>
+          <h2 id="pairTitle">手机扫码配对</h2>
+          <div class="qr-panel" id="qrPanel" hidden>
+            <div class="qr-frame"><canvas id="pairQr" width="224" height="224" role="img" aria-label="本次设备信息采集的配对二维码"></canvas></div>
+            <strong id="qrState">等待手机扫码</strong>
+            <span id="qrExpiry"></span>
+            <button class="text-button" id="copyPair" type="button">复制本次配对链接</button>
+            <p>持有链接的人可加入并查看结果。请只分享给本次采集设备。</p>
+          </div>
+          <p id="pairFootnote"></p>
+        </section>
+
+        <section class="card" id="captureForm" aria-labelledby="captureTitle" hidden>
+          <div class="section-heading"><h2 id="captureTitle">采集本机信息</h2><span class="pill" id="platformBadge"></span></div>
+          <div class="capture-options" id="captureOptions" hidden>
+            <div><label for="platformSelect">本机系统</label><select id="platformSelect"><option value="auto">自动识别</option><option value="ios">iPhone / iPad</option><option value="android">Android</option><option value="harmonyos">鸿蒙（含 HarmonyOS 3）</option><option value="unknown">其它 / 无法识别</option></select></div>
+            <div id="captureMethodLabel" hidden><label for="captureMethod">采集方式</label><select id="captureMethod"><option value="profile">系统确认 · 设备标识</option><option value="browser">浏览器 · 基础信息</option></select></div>
+            <p id="capabilityNote" class="capability-note"></p>
+            <div class="pair-notice" id="pairNotice" role="status" hidden><strong>已打开电脑配对入口</strong><p>勾选同意并完成本机采集后，结果会同时显示在本机和发起配对的电脑页面。</p><button class="text-button" id="copyPendingPair" type="button" hidden>复制本次配对链接到 Safari</button></div>
+          </div>
+          <details class="instructions">
+            <summary>采集步骤</summary>
+            <ol class="steps">
+              <li><span class="step-number">01</span><div><h3 id="step1Title">扫码并选择采集方式</h3><p id="step1Copy">iPhone / iPad 可在 Safari 使用系统确认；Android、鸿蒙直接采集浏览器开放的基础信息。</p></div></li>
+              <li><span class="step-number">02</span><div><h3 id="step2Title">检查范围并确认</h3><p id="step2Copy">手机勾选同意后开始。网页可读取的字段随系统与浏览器变化，无法获取的项目会说明原因。</p></div></li>
+              <li><span class="step-number">03</span><div><h3>查看并同步结果</h3><p>结果自动显示在本机；通过电脑二维码进入时，电脑页面也会同步更新。</p></div></li>
+            </ol>
+          </details>
+          <label class="consent" id="consentLabel"><input id="consent" type="checkbox"><span><span id="consentDescription">我同意将本次可获取的设备信息发送到本站的 Cloudflare 后端，结果 15 分钟后不可访问。</span><span id="pairedConsent" hidden>本次结果也会显示在发起配对的电脑页面。</span></span></label>
+          <button class="primary-button" id="startCapture" type="button" disabled><span id="startLabel">下载设备确认文件</span><span aria-hidden="true">↗</span></button>
+          <a class="download-again" id="downloadAgain" href="/profile.mobileconfig" hidden>再次下载本次确认文件</a>
+          <p class="action-footnote" id="actionFootnote">需要你在手机上手动确认。不会因为打开网页就自动采集。</p>
+        </section>
+
+        <section class="card result-card" id="results" aria-labelledby="resultTitle">
+          <div class="section-heading result-heading">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/></svg>
+            <h2 id="resultTitle">本次设备信息</h2>
+            <span class="pill result-pill" id="resultTag">等待采集</span>
+            <button class="text-button" id="reload" type="button" aria-label="重新加载">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6M3 14a9 9 0 0 0 16 4l2-3m0 6v-6h-6"/></svg>
+              <span>刷新</span>
+            </button>
+          </div>
+          <div id="sessionTime" hidden></div>
+          <div class="empty-state" id="emptyState">
+            <svg class="empty-symbol" width="128" height="76" viewBox="0 0 128 76" aria-hidden="true">
+              <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+                <path d="M13 29h8m-4-4v8m90 11h6m-3-3v6M99 14h4m-2-2v4M25 55h4" opacity=".49"/>
+                <rect x="32" y="14" width="59" height="40" rx="5" fill="var(--accent-soft)"/>
+                <path d="M32 45h57M60 55v7m-12 0h24"/>
+                <rect x="75" y="28" width="23" height="36" rx="4" fill="var(--paper)"/>
+                <path d="M85 59h3M49 30h2m5 0h2m5 0h2"/>
+              </g>
+            </svg>
+            <h3 id="emptyTitle">还没有设备信息</h3>
+            <p id="emptyCopy">完成采集后，这里会显示设备信息与来源。</p>
+          </div>
+          <div id="resultDetails" hidden>
+            <p class="copy-hint">点击项目名称或数值即可复制；未获取的项目显示原因，不复制提示文字。</p>
+            <p class="capability-note" id="resultCapability"></p>
+            <dl class="device-facts">
+              <div><dt><button class="field-name" type="button" data-copy="platformName" disabled>设备系统</button><span id="platformNameSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="platformNameValue" type="button" data-copy="platformName" disabled>待采集</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="browserName" disabled>浏览器</button><span id="browserNameSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="browserNameValue" type="button" data-copy="browserName" disabled>待采集</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="screenSize" disabled>屏幕尺寸</button><span id="screenSizeSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="screenSizeValue" type="button" data-copy="screenSize" disabled>待采集</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="language" disabled>浏览器语言</button><span id="languageSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="languageValue" type="button" data-copy="language" disabled>待采集</button></dd></div>
+            </dl>
+            <div class="identifier-field"><div class="field-label"><button class="field-name" type="button" data-copy="udid" aria-label="复制 UDID 的值" disabled>UDID</button><span id="udidSource" class="source-label" hidden></span></div><button class="identifier-value copy-value" id="udidValue" type="button" data-copy="udid" aria-label="复制 UDID 的值" disabled>未返回</button><p class="field-help" id="udidHelp">苹果设备的唯一标识</p></div>
+            <div class="identifier-field"><div class="field-label"><button class="field-name" type="button" data-copy="imei" aria-label="复制 IMEI 的值" disabled>IMEI</button><span id="imeiSource" class="source-label" hidden></span></div><button class="identifier-value copy-value" id="imeiValue" type="button" data-copy="imei" aria-label="复制 IMEI 的值" disabled>未返回</button><p class="field-help" id="imeiHelp">并非所有设备或系统都会回传 IMEI；Wi-Fi 版设备没有 IMEI。</p></div>
+            <dl class="device-facts">
+              <div><dt><button class="field-name" type="button" data-copy="imei2" aria-label="复制 IMEI2 的值" disabled>IMEI2</button><span id="imei2Source" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="imei2Value" type="button" data-copy="imei2" aria-label="复制 IMEI2 的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="iccid" aria-label="复制 ICCID 的值" disabled>ICCID</button><span id="iccidSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="iccidValue" type="button" data-copy="iccid" aria-label="复制 ICCID 的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="meid" aria-label="复制 MEID 的值" disabled>MEID</button><span id="meidSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="meidValue" type="button" data-copy="meid" aria-label="复制 MEID 的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="osVersion" aria-label="复制系统版本的值" disabled>系统版本</button><span id="osVersionSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="osVersionValue" type="button" data-copy="osVersion" aria-label="复制系统版本的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="modelName" aria-label="复制型号名称的值" disabled>型号名称</button><span id="modelNameSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="modelNameValue" type="button" data-copy="modelName" aria-label="复制型号名称的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="serial" aria-label="复制序列号的值" disabled>序列号</button><span id="serialSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="serialValue" type="button" data-copy="serial" aria-label="复制序列号的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="modelNumber" aria-label="复制型号号码或部件号的值" disabled>型号号码 / 部件号</button><span id="modelNumberSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="modelNumberValue" type="button" data-copy="modelNumber" aria-label="复制型号号码或部件号的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="seid" aria-label="复制 SEID 的值" disabled>SEID</button><span id="seidSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="seidValue" type="button" data-copy="seid" aria-label="复制 SEID 的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="product" aria-label="复制产品型号标识的值" disabled>产品型号标识</button><span id="productSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="productValue" type="button" data-copy="product" aria-label="复制产品型号标识的值" disabled>未返回</button></dd></div>
+              <div><dt><button class="field-name" type="button" data-copy="version" aria-label="复制系统构建号的值" disabled>系统构建号</button><span id="versionSource" class="source-label" hidden></span></dt><dd><button class="copy-value fact-value" id="versionValue" type="button" data-copy="version" aria-label="复制系统构建号的值" disabled>未返回</button></dd></div>
+            </dl>
+            <p class="field-help">系统版本与构建号分别展示；“型号映射”和“版本映射”均依据有来源的本地资料推导，不代表系统直接回传。</p>
+            <p class="verification-note" id="verificationNote">采集结果用于查看，不作为设备身份认证凭据。</p>
+          </div>
+
+          <details class="manual-section" id="manualSection" hidden>
+            <summary>补录关于本机信息<span aria-hidden="true">＋</span></summary>
+            <p>在手机「设置 → 关于本机 / 关于手机」中核对，只填写需要补充或修改的项目。手动内容会标明来源；系统回传值只读，浏览器信息及资料映射可更正。留空不会删除已有值。</p>
+            <form id="detailsForm" class="manual-form">
+              <div class="manual-fields">
+                <div><label class="input-label" for="manualImei">IMEI</label><input id="manualImei" name="imei" type="text" inputmode="numeric" autocomplete="off" minlength="15" maxlength="15" pattern="[0-9]{15}" placeholder="15 位数字"><small id="manualImeiStatus" class="input-status"></small></div>
+                <div><label class="input-label" for="manualImei2">IMEI2</label><input id="manualImei2" name="imei2" type="text" inputmode="numeric" autocomplete="off" minlength="15" maxlength="15" pattern="[0-9]{15}" placeholder="15 位数字"><small id="manualImei2Status" class="input-status"></small></div>
+                <div><label class="input-label" for="manualIccid">ICCID</label><input id="manualIccid" name="iccid" type="text" inputmode="numeric" autocomplete="off" maxlength="128" placeholder="按关于本机填写"><small id="manualIccidStatus" class="input-status"></small></div>
+                <div><label class="input-label" for="manualMeid">MEID</label><input id="manualMeid" name="meid" type="text" autocomplete="off" maxlength="128" placeholder="按关于本机填写"><small id="manualMeidStatus" class="input-status"></small></div>
+                <div><label class="input-label" for="manualOsVersion">系统版本</label><input id="manualOsVersion" name="osVersion" type="text" autocomplete="off" maxlength="128" placeholder="系统版本，不是构建号"><small id="manualOsVersionStatus" class="input-status"></small></div>
+                <div><label class="input-label" for="manualModelName">型号名称</label><input id="manualModelName" name="modelName" type="text" autocomplete="off" maxlength="128" placeholder="设备显示的型号名称"><small id="manualModelNameStatus" class="input-status"></small></div>
+                <div><label class="input-label" for="manualSerial">序列号</label><input id="manualSerial" name="serial" type="text" autocomplete="off" maxlength="128" placeholder="按关于本机填写"><small id="manualSerialStatus" class="input-status"></small></div>
+                <div><label class="input-label" for="manualModelNumber">型号号码 / 部件号</label><input id="manualModelNumber" name="modelNumber" type="text" autocomplete="off" maxlength="128" placeholder="按关于本机填写"><small id="manualModelNumberStatus" class="input-status"></small></div>
+                <div><label class="input-label" for="manualSeid">SEID</label><input id="manualSeid" name="seid" type="text" autocomplete="off" maxlength="128" placeholder="按关于本机填写"><small id="manualSeidStatus" class="input-status"></small></div>
+              </div>
+              <button id="saveDetails" class="secondary-button" type="submit">保存补录信息</button>
+            </form>
+          </details>
+
+          <div class="result-actions" id="resultActions" hidden><button class="secondary-button" id="copyAll" type="button" disabled>复制全部信息</button><button class="text-button danger" id="clearData" type="button" disabled>清除我的数据</button></div>
+        </section>
+      </div>
+      <section class="boundaries" id="privacy" aria-labelledby="guideTitle">
+        <div class="section-heading">
+          <h2 id="guideTitle">采集说明</h2>
+          <button id="copyLink" class="text-button" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 15 6-6m-5-2 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3"/></svg>
+            复制站点地址
+          </button>
+        </div>
+        <div class="guide-columns">
+          <article><h3>手机扫码，电脑同步</h3><p>电脑生成二维码后，使用手机浏览器扫码，核对系统并同意采集。电脑请保持本页打开，等待结果同步。</p></article>
+          <article><h3>可获取哪些信息？</h3><p>苹果设备可在 Safari 中通过系统确认回传部分标识。浏览器只能提供基础信息，无法直接读取 IMEI、ICCID 或序列号。</p></article>
+          <article><h3>多久后无法查看？</h3><p>会话从创建起 15 分钟后过期，也可以随时清除。配对设备会同步清除，平台备份保留时间由 Cloudflare 的策略决定。</p></article>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer shell"><span>JobsDeviceInfo</span><a href="#capture">回到采集区 ↑</a></footer>
+    <noscript>请启用 JavaScript 并重新加载。</noscript>
+    <dialog class="copy-dialog" id="copyDialog" aria-labelledby="copyDialogTitle" aria-describedby="copyDialogMessage">
+      <form method="dialog"><h2 id="copyDialogTitle">复制成功</h2><p id="copyDialogMessage"></p><button class="secondary-button" id="copyDialogClose" type="submit" autofocus>知道了</button></form>
+    </dialog>
+  </body>
+</html>

@@ -2,6 +2,7 @@ node_modules/
 .wrangler/
 .deploy/
 .build/
+.web-build/
 .pages-build/
 .pages-deployment.json
 .deployment.json

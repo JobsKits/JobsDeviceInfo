@@ -3,10 +3,20 @@
   "files": [
     ".jobs-markdown-toc/README.md",
     "README.md",
-    "data/README.md",
-    "pages/README.md",
-    "public/README.md",
-    "scripts/README.md",
-    "src/README.md"
+    "代码/项目代码/README.md",
+    "代码/项目代码/前端/Web/JavaScript/README.md",
+    "代码/项目代码/前端/Web/JavaScript/代码地图/README.md",
+    "代码/项目代码/后端/Worker/README.md",
+    "代码/项目代码/后端/Worker/代码地图/README.md",
+    "代码/项目代码/后端/Worker/资料/README.md",
+    "工具/README.md",
+    "测试/README.md",
+    "部署/Cloudflare/Pages/README.md",
+    "部署/Cloudflare/代码地图/README.md",
+    "部署/MacOS/README.md",
+    "部署/MacOS/代码地图/README.md",
+    "部署/README.md",
+    "需求/README.md",
+    "项目相关报告/资产盘点/README.md"
   ]
 }
