@@ -23,7 +23,7 @@
 
 ## 一、<span id="flow">入口与流程</span> <a href="#前言" style="font-size:17px; color:green;"><b>🔼</b></a> <a href="#🔚" style="font-size:17px; color:green;"><b>🔽</b></a>
 
-三个脚本都从自身位置定位[项目根目录](../../README.md)。保留整份项目，双击后先阅读影响范围，直接回车执行，输入任意字符后回车取消。云端发布会变更指定的 [**Cloudflare**](https://developers.cloudflare.com/) 资源。接管未匹配本地归属记录的已有项目时，核实目标后须输入全大写 `YES`。
+三个脚本都从自身位置定位[项目根目录](../../README.md)。保留整份项目，双击后先阅读影响范围，按回车执行，误输入时重新等待。云端发布会变更指定的 [**Cloudflare**](https://developers.cloudflare.com/) 资源。接管未匹配本地归属记录的已有项目时，核实目标后须输入全大写 `YES`。
 
 ```mermaid
 flowchart TD

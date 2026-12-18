@@ -3,7 +3,7 @@
 # - 脚本名称：【MacOS】🧪本地预览.command
 # - 核心用途：初始化本地 D1 并启动完整 Worker 与网页，供离线演示和联调。
 # - 影响范围：仅项目根目录的 node_modules、.web-build、.wrangler 和本机 127.0.0.1:8787。
-# - 运行提示：双击后回车执行，任意字符取消；启动后 Ctrl+C 停止，不发布远端。
+# - 运行提示：双击后按回车执行，其他输入重新等待；启动后 Ctrl+C 停止，不发布远端。
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -438,8 +438,8 @@ HELPER=""
 intro_line() {
   local role="$1"
   local message="$2"
-  local style="0;34"
-  [[ "$role" == title ]] && style="1;31"
+  local style="0;32"
+  [[ "$role" == title ]] && style="1;32"
   if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != dumb && -z "${NO_COLOR+x}" ]]; then
     printf '\033[%sm%s\033[0m\n' "$style" "$message"
   else
@@ -461,12 +461,12 @@ show_script_intro_and_wait() {
     --check) run_readonly_check; exit $? ;;
     '')
       [[ -t 0 ]] || { print -u2 -- '✖ 需要可交互终端。请双击此脚本。'; exit 1; }
-      local reply=""
-      IFS= read -r "reply?$(jobs_prompt_render '直接回车启动；任意字符后回车取消：')" || exit 1
-      if [[ -n "$reply" ]]; then
-        print -r -- '已取消，未启动预览。'
-        exit 0
-      fi
+      local intro_input
+      while true; do
+        jobs_prompt_output printf '%s' '按回车继续，Ctrl+C 取消。'
+        IFS= read -r intro_input || exit 130
+        [[ -z "$intro_input" ]] && break
+      done
       ;;
     *) print -u2 -- "✖ 未知参数：$1"; show_help; exit 2 ;;
   esac

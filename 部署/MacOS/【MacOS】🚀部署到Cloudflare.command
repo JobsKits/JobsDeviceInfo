@@ -3,7 +3,7 @@
 # - 脚本名称：【MacOS】🚀部署到Cloudflare.command
 # - 核心用途：检查本项目、复用或创建专属 D1 数据库，并部署到 Cloudflare Workers。
 # - 影响范围：项目内依赖、.web-build、.build 与 .deploy 配置、指定 Cloudflare 账户下的同名 Worker / D1 及可选独立域名。
-# - 运行提示：双击后回车执行，任意字符或 Ctrl+C 取消；首次登录由用户在浏览器亲自授权。
+# - 运行提示：双击后按回车执行，Ctrl+C 取消；首次登录由用户在浏览器亲自授权。
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -576,8 +576,8 @@ HEALTH_CURL_ARGS=()
 intro_line() {
   local role="$1"
   local message="$2"
-  local style="0;34"
-  [[ "$role" == title ]] && style="1;31"
+  local style="0;32"
+  [[ "$role" == title ]] && style="1;32"
   if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != dumb && -z "${NO_COLOR+x}" ]]; then
     printf '\033[%sm%s\033[0m\n' "$style" "$message"
   else
@@ -603,12 +603,12 @@ show_script_intro_and_wait() {
         print -u2 -- '✖ 当前没有可交互输入。请双击脚本，或在已审阅后明确使用 --deploy。'
         exit 1
       fi
-      local reply=""
-      IFS= read -r "reply?$(jobs_prompt_render '已了解范围：直接回车执行；任意字符后回车取消：')" || exit 1
-      if [[ -n "$reply" ]]; then
-        print -r -- '已取消，未执行业务。'
-        exit 0
-      fi
+      local intro_input
+      while true; do
+        jobs_prompt_output printf '%s' '按回车继续，Ctrl+C 取消。'
+        IFS= read -r intro_input || exit 130
+        [[ -z "$intro_input" ]] && break
+      done
       ;;
     *) print -u2 -- "✖ 未知参数：$1"; show_help; exit 2 ;;
   esac

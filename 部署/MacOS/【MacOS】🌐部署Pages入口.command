@@ -3,7 +3,7 @@
 # - 脚本名称：【MacOS】🌐部署Pages入口.command
 # - 核心用途：更新已存在的专属 Cloudflare Pages 薄入口，并验证绑定的采集 Worker 健康状态。
 # - 影响范围：仅本项目网页和 Pages 构建、指定 Pages 项目和已验证访问地址；不发布 Worker、不迁移 D1。
-# - 运行提示：双击后回车执行、任意字符取消；--deploy 需已有匹配归属记录，不自动安装、登录或建项目。
+# - 运行提示：双击后按回车执行，其他输入重新等待；--deploy 需已有匹配归属记录，不自动安装、登录或建项目。
 
 # >>> Jobs terminal style protection v1 >>>
 # 临时保护当前终端配色，业务进程自行管理原有退出清理。
@@ -577,8 +577,8 @@ SELECTED_HEALTHY=0
 intro_line() {
   local role="$1"
   local text="$2"
-  local style="0;34"
-  [[ "$role" == title ]] && style="1;31"
+  local style="0;32"
+  [[ "$role" == title ]] && style="1;32"
   if [[ -t 1 && -n "${TERM:-}" && "${TERM:-}" != dumb && -z "${NO_COLOR+x}" ]]; then
     printf '\033[%sm%s\033[0m\n' "$style" "$text"
   else
@@ -608,12 +608,12 @@ show_script_intro_and_wait() {
     --deploy) MODE="authorized" ;;
     '')
       [[ -t 0 ]] || { print -u2 -- '✖ 当前没有交互输入；请双击脚本，或审阅后使用 --deploy。'; exit 1; }
-      local answer=""
-      IFS= read -r "answer?$(jobs_prompt_render '直接回车执行；任意字符后回车取消：')" || exit 1
-      if [[ -n "$answer" ]]; then
-        print -r -- '已取消，未执行业务。'
-        exit 0
-      fi
+      local intro_input
+      while true; do
+        jobs_prompt_output printf '%s' '按回车继续，Ctrl+C 取消。'
+        IFS= read -r intro_input || exit 130
+        [[ -z "$intro_input" ]] && break
+      done
       ;;
     *) print -u2 -- "✖ 未知参数：$1"; show_help; exit 2 ;;
   esac
